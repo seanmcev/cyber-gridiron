@@ -7,6 +7,78 @@ ROOT = Path(__file__).resolve().parents[1]
 URL = "http://localhost/index.html"
 
 
+def check_matchups(page):
+    js = page.evaluate
+    page.click("#btnSet")
+    for i, name in enumerate(["EASY", "NORMAL", "HARD"]):
+        page.click(f'[data-a="d{i}"]')
+        assert js("DIFFW[SET.diff]") == [1.5, 1.2, 1][i]
+        assert page.locator("#setBody .on").first.inner_text() == name
+    page.click("#btnSetBack")
+    page.reload()
+    assert "HARD" in page.inner_text("#btnSet")
+    page.click("#btnSet")
+    page.click('[data-a="d1"]')
+    page.click("#btnSetBack")
+    page.wait_for_function("['human_blue','cyborg_blue','robot_red'].every(k=>SPR_IMG[k].ok)")
+    # Track which team members actually draw a carrier frame during each phase.
+    assert js("""() => {
+      const original=drawSprite, carriers=[];
+      drawSprite=(o,im)=>{if(o.ball)carriers.push(o.num);original(o,im)};
+      function check(expected){
+        carriers.length=0;render(now());
+        return JSON.stringify(carriers)===JSON.stringify(expected);
+      }
+      try {
+        newGame();setPhase('presnap');const f=T.f;
+        if(!check([]))return false;
+        snap();if(!check([f[0].num]))return false;
+        choose('wr1');if(!check([f[0].num]))return false;
+        doThrow(TH.hitT*1000);if(!check([]))return false;
+        catchBall();if(!check([f[2].num]))return false;
+        setPhase('presnap');snap();choose('hand');
+        return check([f[1].num]);
+      } finally {drawSprite=original}
+    }""")
+    # Fix the random draws and make a perfect first move, then slide.
+    rows = js("""() => {
+      const random=Math.random,rows={};
+      try {
+        Math.random=()=>.5;
+        for(const call of CALLS){
+          rows[call.id]={};
+          for(const key of ['hand','scr','wr1','wr2']){
+            newGame();setPhase('presnap');G.call=call;snap();
+            const label=document.querySelector('[data-k='+key+'] span').textContent;
+            choose(key);
+            const window=TH?.g;
+            if(TH){doThrow(TH.hitT*1000);catchBall()}
+            const note=RUN.notes[0], count=RUN.notes.length;
+            updateRun(1,now());resolveNote(note,note.move,0);
+            const width=windows(RUN.carrier,note.wm).g;
+            slide();
+            rows[call.id][key]={label,count,width,window,yards:G.res.gain};
+          }
+        }
+        return rows;
+      } finally {Math.random=random}
+    }""")
+    for key, order in {
+        'hand': ['ZONE', 'BLITZ', 'BOX'], 'scr': ['ZONE', 'BLITZ', 'BOX'],
+        'wr1': ['BLITZ', 'ZONE', 'BOX'], 'wr2': ['BOX', 'ZONE', 'BLITZ']
+    }.items():
+        results = [rows[c][key] for c in order]
+        print(key, [(c, r['label'], r['yards']) for c, r in zip(order, results)])
+        assert results[0]['label'] == 'OPEN'
+        for other in results[1:]:
+            assert results[0]['yards'] > other['yards']
+            assert results[0]['count'] < other['count']
+            assert results[0]['width'] > other['width']
+            if key.startswith('wr'):
+                assert results[0]['window'] > other['window']
+    page.reload()
+
+
 def check(browser, touch):
     page = browser.new_page(has_touch=touch, viewport=dict(
         width=390 if touch else 1280, height=844 if touch else 800))
@@ -14,6 +86,7 @@ def check(browser, touch):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route("http://localhost/**", lambda route: route.fulfill(path=ROOT / route.request.url.removeprefix("http://localhost/")))
     page.goto(URL)
+    check_matchups(page)
     js = page.evaluate
     page.click("#btnPlay")
     page.click("#btnRosterDone")
