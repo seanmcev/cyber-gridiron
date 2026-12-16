@@ -129,14 +129,14 @@ button{touch-action:manipulation}
   <div class="dock" id="throwDock"><button id="btnThrow" class="btn big">THROW!</button></div>
 
   <section class="screen" id="scr-title">
-    <p class="kicker">ONLY HUMAN &middot; DEMO v1.4</p>
+    <p class="kicker">ONLY HUMAN &middot; DEMO v1.4.1</p>
     <h1>CYBER<br>GRIDIRON</h1>
     <p class="lead">Quarter one. 0-0. Three minutes on the clock. Drive the <b class="tn-you"></b> down the field, score as many touchdowns as you can, and survive the <b class="tn-cpu"></b>. You carry the ball. They hit like trucks.</p>
     <ul class="how">
       <li><b>Pocket:</b> pick Handoff, Scramble or Pass before it collapses.</li>
       <li><b>Run:</b> a ring shrinks on each tackler. Press the matching move as it locks: Juke &#9664; &#9654;, Hurdle &#9650;, Stiff-arm &#9660;.</li>
       <li><b>Clock:</b> 3:00 quarter. Touchdown = 7. Turnovers hand the ball to the <span class="tn-cpu"></span>.</li>
-      <li><b>Slide</b> gives up the down but dodges the hit.</li>
+      <li><b>Slide</b> avoids a hit. Beat the first defender to run beyond 2 yards.</li>
       <li><b>Tired + big hit = injury.</b> Play through hurt or sub. Rotate your 8-man roster.</li>
     </ul>
     <p id="bestLine" class="hint"></p>
@@ -228,7 +228,7 @@ function newGame(){
   T={slots:['QB','RB','WR1','WR2','BLK'],f:DATA.roster.slice(0,5).map(mk),b:DATA.roster.slice(5).map(mk)};
   G={phase:'title',pt:now(),score:{you:0,cpu:0},clock:180,drive:1,ball:35,ltg:45,down:1,od:0,combo:0,motif:['L','R','U','D'].sort(()=>Math.random()-.5),mi:0,
     call:CALLS[0],clutch:false,res:null,pend:null,pops:[],parts:[],shake:0,flash:0,rr:'title',
-    st:{yards:0,perfect:0,good:0,miss:0,best:0,inj:0,tds:0}};
+    st:{yards:0,perfect:0,good:0,miss:0,best:0,inj:0,tds:0,throws:0,turnovers:0}};
   RUN=PK=TH=BALL=null;
 }
 const penalty=p=>Math.max(.08,.25-p.grit*.001);
@@ -256,7 +256,7 @@ function snap(){G.clock=Math.max(0,G.clock-5);
 }
 function choose(k){
   if(G.phase!=='pocket')return;
-  if(k==='hand')startRun(T.f[1],eff(T.f[4],'pwr')/100*3);
+  if(k==='hand')startRun(T.f[1],0,eff(T.f[4],'pwr')/100*3);
   else if(k==='scr')startRun(T.f[0],0);
   else startThrow(k==='wr1'?2:3);
 }
@@ -269,7 +269,7 @@ function doThrow(ts){
   if(G.phase!=='throw')return;const d=evT(ts)-TH.hitT;
   if(d<-.45)return;
   const ad=Math.abs(d);
-  if(ad<=TH.g){BALL={t:now(),perfect:ad<=TH.p};pop(BALL.perfect?'PERFECT THROW':'GOOD THROW','#7dff6a');setPhase('ball');tone(520,.2,'triangle',.15,900);}
+  if(ad<=TH.g){G.st.throws++;BALL={t:now(),perfect:ad<=TH.p};pop(BALL.perfect?'PERFECT THROW':'GOOD THROW','#7dff6a');setPhase('ball');tone(520,.2,'triangle',.15,900);}
   else failThrow(d<0?'TOO EARLY':'TOO LATE');
 }
 function failThrow(why){
@@ -279,7 +279,7 @@ function failThrow(why){
 }
 function catchBall(){
   const wr=T.f[TH.slot],air=(TH.deep?rnd(22,30):rnd(9,13))+(BALL.perfect?2:0);
-  pop('CATCH! +'+Math.round(air)+' yds','#27e6ff');startRun(wr,air,true);
+  pop('CATCH! +'+Math.round(air)+' yds','#27e6ff');startRun(wr,Math.round(air));
 }
 function sack(){
   const qb=T.f[0],hit=applyHit(qb,80,-eff(T.f[4],'pwr')*.1);
@@ -303,7 +303,8 @@ function applyHit(p,pwr,extra=0){
 
 /* ---------- run / rhythm ---------- */
 const nextMove=()=>G.motif[G.mi++%4];
-function startRun(p,gain0,yac){
+function startRun(p,gain0,blockBonus=0){
+  const yac=gain0>0;
   if(G.ball+gain0>=100){RUN={carrier:p,gain:gain0,notes:[],state:'run',pose:'',poseT:0,state0:0};return finishDown('td',100-G.ball);}
   let n=3+(G.ball>=75?1:0)+G.call.n-(yac?1:0);n=Math.max(2,n);
   const base=76+G.down*2+(G.ball>=80?4:0),notes=[];let t=nextBeat(now()+1.75);
@@ -314,7 +315,7 @@ function startRun(p,gain0,yac){
     if(i>=1&&i<n-1&&(G.down>=3||G.ball>=80)&&Math.random()<.45){t+=BEAT;notes.push(mkn(nextMove(),true));}
     t+=BEAT*2;
   }
-  RUN={carrier:p,gain:gain0,notes,state:'run',stumble:0,boost:0,free:false,freeLeft:0,pose:'',poseT:0,T:1.25+eff(p,'awr')/100*.4,scroll:4};
+  RUN={carrier:p,gain:gain0,blockBonus,air:gain0,notes,state:'run',stumble:0,boost:0,free:false,freeLeft:0,pose:'',poseT:0,T:1.25+eff(p,'awr')/100*.4,scroll:4};
   setPhase('run');
 }
 function onMove(m,ts){
@@ -340,6 +341,7 @@ function resolveNote(n,mv,dt){
     G.shake=hit.size==='CRUSH'?24:hit.size==='BIG'?18:10;G.flash=hit.size==='LIGHT'?.3:.7;G.zoom=.07;vib(hit.size==='LIGHT'?60:[80,40,120]);crunch();
     return finishDown('tackle',R.gain,{hit,who:p});
   }
+  if(n===R.notes[0])R.gain+=R.blockBonus;
   p.stam=Math.max(0,p.stam-DATA.moves[n.move].cost*(res==='PERFECT'?.6:1)*drainMul(p));
   G.combo++;G.st.best=Math.max(G.st.best,G.combo);R.pose=n.move;R.poseT=now();
   if(res==='PERFECT'){G.st.perfect++;G.od=Math.min(100,G.od+22);R.boost=.5;R.gain+=1.5;G.shake=7;G.zoom=.04;vib(15);tone(660,.15,'square',.1,1320);}
@@ -349,8 +351,8 @@ function resolveNote(n,mv,dt){
   sparks(W/2+(n.move==='L'?-60:n.move==='R'?60:0),GY-120,DATA.moves[n.move].col);
 }
 function smash(n){
-  n.done=true;n.doneT=now();n.res='PERFECT';n.smash=true;G.od=0;RUN.gain+=3;RUN.carrier.stam=Math.min(100,RUN.carrier.stam+8);
-  G.combo++;G.st.perfect++;G.shake=16;G.zoom=.1;vib([30,20,60]);RUN.pose='D';RUN.poseT=now();pop('OVERDRIVE SMASH!','#ffc933',38);sparks(W/2,GY-120,'#ffc933',40);crunch();
+  n.done=true;n.doneT=now();n.res='PERFECT';n.smash=true;G.od=0;RUN.gain+=3+(n===RUN.notes[0]?RUN.blockBonus:0);RUN.carrier.stam=Math.min(100,RUN.carrier.stam+8);
+  G.combo++;G.st.best=Math.max(G.st.best,G.combo);G.shake=16;G.zoom=.1;vib([30,20,60]);RUN.pose='D';RUN.poseT=now();pop('OVERDRIVE SMASH!','#ffc933',38);sparks(W/2,GY-120,'#ffc933',40);crunch();
 }
 function slide(){
   audioInit();if(G.phase!=='run'||RUN.state!=='run')return;
@@ -360,12 +362,16 @@ function slide(){
 
 /* ---------- results ---------- */
 function finishDown(kind,gain,o={}){
-  gain=Math.round(gain);const r={kind,gain,hit:o.hit||null,who:o.who||null,first:false,over:null};G.res=r;
+  gain=clamp(Math.round(gain),1-G.ball,100-G.ball);
+  if(G.ball+gain===100)kind='td';
+  const r={kind,gain,hit:o.hit||null,who:o.who||null,first:false,over:null};G.res=r;
   G.ball=clamp(G.ball+gain,1,100);G.st.yards+=Math.max(0,gain);
   if(kind==='td'){G.ball=100;r.over='td';G.score.you+=7;G.st.tds++;G.flash=.8;tone(880,.5,'square',.12,1760);vib([60,40,60,40,120]);['#27e6ff','#ffc933','#ff7a1a','#fff'].forEach(cl=>sparks(rnd(100,440),rnd(200,420),cl,30));}
   else if(kind==='int')r.over='int';
   else if(G.ball>=G.ltg){G.down=1;G.ltg=Math.min(100,G.ball+10);r.first=true;}
-  else if(++G.down>4)r.over='downs';
+  else if(G.down===4)r.over='downs';
+  else G.down++;
+  if(r.over==='int'||r.over==='downs')G.st.turnovers++;
   T.f.forEach(p=>p.stam=Math.min(100,p.stam+6*DATA.human.recovery));
   T.b.forEach(p=>{if(!p.out)p.stam=Math.min(100,p.stam+20*DATA.human.recovery);});
   if(o.hit&&o.hit.inj)G.pend={p:o.who,out:o.hit.out};
@@ -388,15 +394,34 @@ function showInjury(){
   subs.forEach(a=>h+=`<button class="btn" data-s="${a[1]}">SUB IN: ${a[0].name}<small>${a[0].nat} - stamina ${Math.round(a[0].stam)}%${a[0].injured?' - hurt':''}</small></button>`);
   $('injBtns').innerHTML=h;$('injBtns').dataset.i=i;setPhase('injury');
 }
+function reportCard(s){
+  const dodges=s.good+s.perfect,hits=dodges+s.throws,total=hits+s.miss;
+  const accuracy=total?Math.round(100*hits/total)+'%':'N/A';
+  const points=[
+    ['Timing',total?Math.round(30*hits/total):0,30],
+    ['TDs',Math.min(25,s.tds*25),25],
+    ['Yards',Math.min(15,Math.round(s.yards*.15)),15],
+    ['Dodges',Math.min(15,3*dodges),15],
+    ['Ball security',Math.max(0,10-5*s.turnovers),10],
+    ['Health',Math.max(0,5-3*s.inj),5]
+  ];
+  const score=points.reduce((sum,row)=>sum+row[1],0);
+  const grade=score>=90?'S':score>=75?'A':score>=55?'B':'C';
+  return {accuracy,points,score,grade};
+}
 function showEnd(k){
   const s=G.st,y=G.score.you,cp=G.score.cpu,win=y>cp,tie=y===cp;
   $('endTitle').textContent=win?DATA.teams.you.name.toUpperCase()+' WIN!':tie?'DEAD EVEN':DATA.teams.cpu.name.toUpperCase()+' WIN';
   $('endText').textContent=`Final: ${DATA.teams.you.name} ${y} - ${DATA.teams.cpu.name} ${cp}. `+(win?'Only human, and it was enough.':tie?'Nobody blinked.':'The machines take this one.');
-  const tot=s.perfect+s.good+s.miss||1,acc=Math.round((s.perfect+s.good)/tot*100),grade=acc>=90?'S':acc>=75?'A':acc>=60?'B':'C';
+  const {accuracy,points,score,grade}=reportCard(s);
   let bs=s.best;try{const b=JSON.parse(localStorage.getItem('cg_best')||'{}');b.streak=Math.max(b.streak||0,s.best);b.yards=Math.max(b.yards||0,s.yards);b.tds=(b.tds||0)+s.tds;bs=b.streak;localStorage.setItem('cg_best',JSON.stringify(b));}catch(e){}
   bestLine();
   $('endStats').innerHTML=[['Final score',y+' - '+cp],['Touchdowns',s.tds],['Yards gained',s.yards],['Perfect hits',s.perfect],['Best streak','x'+s.best],
-    ['Timing accuracy',Math.round((s.perfect+s.good)/tot*100)+'%'],['Injuries',s.inj],['Grade',grade],['All-time best streak','x'+bs]].map(a=>`<div><span>${a[0]}</span><b>${a[1]}</b></div>`).join('');
+    ['Timing accuracy',accuracy],['Turnovers',s.turnovers],['Injuries',s.inj],['Grade',grade+' · '+score+'/100'],['All-time best streak','x'+bs]].map(a=>`<div><span>${a[0]}</span><b>${a[1]}</b></div>`).join('');
+  const detail=document.createElement('p');
+  detail.className='hint';
+  detail.textContent=points.map(([name,value,max])=>name+' '+value+'/'+max).join(' · ');
+  $('endStats').append(detail);
   setPhase('end');
 }
 
@@ -450,7 +475,10 @@ function updateRun(dt,t){
   const R=RUN,p=R.carrier;if(R.state!=='run')return;
   R.stumble-=dt;R.boost-=dt;
   const yps=(2.4+eff(p,"spd")/55)*(R.stumble>0?.55:1)*(R.boost>0?1.35:1)*(R.free?1.25:1);
-  R.gain+=yps*dt;R.scroll=yps;p.stam=Math.max(0,p.stam-1.6*drainMul(p)*dt);
+  // Until the first defender is beaten, only the approach counts toward rushing yards.
+  R.gain+=(R.notes[0].done?yps:yps/4)*dt;
+  if(!R.notes[0].done)R.gain=Math.min(R.gain,R.air+2);
+  R.scroll=yps;p.stam=Math.max(0,p.stam-1.6*drainMul(p)*dt);
   if(R.free)R.freeLeft-=yps*dt;
   for(const n of R.notes){
     if(n.done)continue;
@@ -625,12 +653,19 @@ function drawParts(t){
 }
 const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const ORD=['1ST','2ND','3RD','4TH'],yl=b=>b<=50?'OWN '+b:'OPP '+(100-b);
+// finishDown has already applied the gain during the result animation.
+function fieldPosition(){
+  return G.phase==='run'?Math.min(100,G.ball+RUN.gain):G.ball;
+}
 function hud(t){
   const g=c.createLinearGradient(0,0,0,150);g.addColorStop(0,'rgba(3,6,12,.92)');g.addColorStop(1,'rgba(3,6,12,0)');c.fillStyle=g;c.fillRect(0,0,W,150);
   c.fillStyle='rgba(76,141,255,.2)';rr(8,8,172,36,8);c.fill();c.fillStyle='rgba(255,74,74,.2)';rr(W-186,8,128,36,8);c.fill();txt(DATA.teams.you.short+' '+G.score.you,16,34,24,DATA.teams.you.hex);txt('Q1  '+fmt(G.clock),W/2-20,34,18,G.clock<30?'#ff5a7a':'#9fb4d0','center');if(G.clock<=0)txt('FINAL PLAY',W/2-20,54,13,'#ff5a7a','center');txt(DATA.teams.cpu.short+' '+G.score.cpu,W-64,34,24,DATA.teams.cpu.hex,'right');
-  const pos=RUN&&G.phase!=='presnap'?G.ball+RUN.gain:G.ball,tg=G.ltg-G.ball;
-  txt(`${ORD[G.down-1]} & ${G.ltg>=100?'GOAL':Math.max(1,Math.round(G.ltg-pos+(pos-G.ball)))}`,16,66,22,'#fff');
-  txt(yl(Math.round(clamp(pos,1,99)))+'  -  '+Math.round(100-pos)+' TO GO',W-16,66,16,'#9fb4d0','right');
+  const pos=fieldPosition(),over=G.phase==='result'&&G.res.over;
+  const label=over==='td'?'TOUCHDOWN':over?'TURNOVER':
+    ORD[G.down-1]+' & '+(G.ltg>=100?'GOAL':G.ltg-G.ball);
+  txt(label,16,66,22,'#fff');
+  const spot=Math.min(99,Math.round(pos));
+  txt(pos===100?'END ZONE':yl(spot)+'  -  '+(100-spot)+' TO GO',W-16,66,16,'#9fb4d0','right');
   const x0=24,x1=516,y=88;c.fillStyle='#12304a';rr(x0,y,x1-x0,10,5);c.fill();
   c.fillStyle='#27e6ff';rr(x0,y,Math.max(8,(x1-x0)*clamp(pos,0,100)/100),10,5);c.fill();
   c.fillStyle='#ffc933';c.fillRect(x0+(x1-x0)*G.ltg/100-2,y-4,4,18);c.fillStyle='#ff4a4a';c.fillRect(x1-4,y-4,6,18);
@@ -666,7 +701,7 @@ function speedLines(t){
 function render(t){
   c.setTransform(S,0,0,S,0,0);c.save();if(G.shake>.4)c.translate(rnd(-G.shake,G.shake),rnd(-G.shake,G.shake));c.clearRect(-30,-30,W+60,H+60);
   const z=G.zoom||0;if(z>.002){c.translate(W/2,GY-100);c.scale(1+z,1+z);c.translate(-W/2,-(GY-100));}
-  const pos=RUN?G.ball+RUN.gain:G.ball+(G.phase==='title'?(t*.6)%30:0);drawField(pos);
+  const pos=fieldPosition()+(G.phase==='title'?(t*.6)%30:0);drawField(pos);
   if(RUN)drawRun(t);else drawForm(t);
   drawParts(t);c.restore();speedLines(t);c.drawImage(VIG,0,0);if(!['title','roster','injury','end','drive','settings','calib'].includes(G.phase))hud(t);if(G.phase==='calib')drawCalib(t);
 }
