@@ -140,7 +140,7 @@ button{touch-action:manipulation}
       <li><b>Run:</b> a ring shrinks on each tackler. Press the matching move as it locks: Juke &#9664; &#9654;, Hurdle &#9650;, Stiff-arm &#9660;.</li>
       <li><b>Clock:</b> 3:00 quarter. Touchdown = 7. Turnovers hand the ball to the <span class="tn-cpu"></span>.</li>
       <li><b>Slide</b> avoids a hit. Beat the first defender to run beyond 2 yards.</li>
-      <li><b>Tired + big hit = injury.</b> Play through hurt or sub. Rotate your 8-man roster.</li>
+      <li><b>Low stamina costs yards and raises injury risk.</b> Play through hurt or sub. Rotate your 8-man roster.</li>
     </ul>
     <p id="bestLine" class="hint"></p>
     <button id="btnSet" class="btn ghost">DIFFICULTY &middot; NORMAL</button>
@@ -490,12 +490,22 @@ function update(dt,t){
   else if(ph==='run')updateRun(dt,t);
   else if(ph==='result'&&t-G.pt>(G.res.kind==='td'?2.6:2.1))afterResult();
 }
+// Only scale new ground yards after a successful move. Speed already sets
+// pace, so use base ratings here to avoid applying the fatigue penalty twice.
+function groundFactor(p){
+  const skill=.4*p.spd+.35*p.agi+.25*p.pwr;
+  const bonus=clamp((skill-65)*.002,-.04,.04);
+  const fatigue=clamp((30-p.stam)/30,0,1);
+  const resilience=(p.sta+p.grit)/200;
+  return 1+bonus-fatigue*(.14-.08*resilience);
+}
 function updateRun(dt,t){
   const R=RUN,p=R.carrier;if(R.state!=='run')return;
   R.stumble-=dt;R.boost-=dt;
   const yps=(2.4+eff(p,"spd")/55)*(R.stumble>0?.55:1)*(R.boost>0?1.35:1)*(R.free?1.25:1);
   // Until the first defender is beaten, only the approach counts toward rushing yards.
-  const distance=(R.notes[0].done?yps*(1+.2*R.edge):yps/4)*dt;
+  const factor=R.notes[0].done?groundFactor(p):1;
+  const distance=(R.notes[0].done?yps*(1+.2*R.edge)*factor:yps/4)*dt;
   R.gain+=distance;
   if(!R.notes[0].done)R.gain=Math.min(R.gain,R.air+2);
   R.scroll=yps;p.stam=Math.max(0,p.stam-1.6*drainMul(p)*dt);
@@ -507,7 +517,7 @@ function updateRun(dt,t){
     if(t-SET.off/1000>n.hitT+windows(p,n.wm).g+.03){resolveNote(n,null,0);return;}
   }
   if(G.ball+R.gain>=100)return finishDown('td',100-G.ball);
-  if(!R.free&&R.notes.every(n=>n.done)){R.free=true;R.freeLeft=rnd(5,9)+4*R.edge;pop('BREAKAWAY!','#27e6ff',34);}
+  if(!R.free&&R.notes.every(n=>n.done)){R.free=true;R.freeLeft=(rnd(5,9)+4*R.edge)*groundFactor(p);pop('BREAKAWAY!','#27e6ff',34);}
   else if(R.free&&R.freeLeft<=0)finishDown('oob',R.gain,{who:p});
 }
 
@@ -710,7 +720,7 @@ function hud(t){
   if(ph==='run'||(ph==='result'&&RUN)){const p=RUN.carrier;
     txt(p.name+(p.injured?'  (HURT)':''),16,128,16,'#e8f1ff');
     c.fillStyle='#12304a';rr(16,136,200,9,4);c.fill();c.fillStyle=p.stam<30?'#ff5a7a':'#7dff6a';rr(16,136,Math.max(4,200*p.stam/100),9,4);c.fill();
-    txt(p.stam<30?'EXHAUSTED - BIG HIT = INJURY':'STAMINA',16,160,11,p.stam<30?'#ff5a7a':'#7f93b2');
+    txt(p.stam<30?'TIRED - LESS SPEED, INJURY RISK':'STAMINA',16,160,11,p.stam<30?'#ff5a7a':'#7f93b2');
     c.fillStyle='#12304a';rr(W-216,136,200,9,4);c.fill();c.fillStyle=G.od>=100?'#ffc933':'#27e6ff';rr(W-216,136,Math.max(4,200*G.od/100),9,4);c.fill();
     txt(G.od>=100?'OVERDRIVE READY - NEXT TACKLER SMASHED':'OVERDRIVE',W-16,128,11,G.od>=100?'#ffc933':'#7f93b2','right');
     RUN.notes.forEach((n,i)=>{c.fillStyle=n.done?(n.res==='MISS'?'#ff5a7a':'#7dff6a'):'#2b3547';c.beginPath();c.arc(W/2-RUN.notes.length*7+i*14+7,128,5,0,7);c.fill();});

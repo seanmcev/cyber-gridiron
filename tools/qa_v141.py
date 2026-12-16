@@ -79,6 +79,45 @@ def check_matchups(page):
     page.reload()
 
 
+def check_ground_yards(page):
+    # Replay an identical handoff through every tackle and the breakaway.
+    results = page.evaluate("""() => {
+      const random=Math.random;
+      Math.random=()=>.5;
+      try {
+        function run(stam,ratings={}){
+          newGame();setPhase('presnap');G.call=CALLS.find(c=>c.id==='BLITZ');
+          const p=Object.assign(T.f[1],ratings,{stam});
+          const factor=groundFactor(p);
+          snap();choose('hand');
+          let t=RUN.notes[0].hitT-2;
+          for(let i=0;i<1200 && G.phase==='run';i++){
+            t+=1/60;
+            const note=RUN.notes.find(n=>!n.done);
+            if(note && t>=note.hitT)resolveNote(note,note.move,0);
+            updateRun(1/60,t);
+          }
+          if(G.res?.kind!=='oob')throw Error('Expected full breakaway');
+          return {factor,raw:RUN.gain,yards:G.res.gain};
+        }
+        const rows=[run(100),run(10),run(100,{agi:50,pwr:50}),
+          run(100,{agi:90,pwr:90}),run(10,{sta:50,grit:50}),run(10,{sta:90,grit:90})];
+        newGame();setPhase('presnap');T.f[2].stam=10;
+        snap();choose('wr1');doThrow(TH.hitT*1000);catchBall();
+        const air=RUN.air;slide();
+        if(G.res.gain!==air)throw Error('Fatigue changed completed pass distance');
+        return rows;
+      } finally {Math.random=random}
+    }""")
+    fresh, tired, lower, higher, fragile, resilient = results
+    assert 0 < fresh["yards"] - tired["yards"] <= 4
+    assert 0 < higher["raw"] - lower["raw"] < 2
+    assert fragile["raw"] < resilient["raw"] < fresh["raw"]
+    assert all(.96 <= row["factor"] <= 1.04 for row in (fresh, lower, higher))
+    print("Handoff yards (fresh, tired, lower/higher skills, lower/higher resilience)",
+          [round(row["raw"], 2) for row in results])
+
+
 def check(browser, touch):
     page = browser.new_page(has_touch=touch, viewport=dict(
         width=390 if touch else 1280, height=844 if touch else 800))
@@ -87,6 +126,8 @@ def check(browser, touch):
     page.route("http://localhost/**", lambda route: route.fulfill(path=ROOT / route.request.url.removeprefix("http://localhost/")))
     page.goto(URL)
     check_matchups(page)
+    check_ground_yards(page)
+    page.reload()
     js = page.evaluate
     page.click("#btnPlay")
     page.click("#btnRosterDone")
